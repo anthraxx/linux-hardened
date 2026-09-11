@@ -2681,7 +2681,8 @@ static int mlx5_vdpa_change_map(struct mlx5_vdpa_dev *mvdev,
 	struct mlx5_vdpa_net *ndev = to_mlx5_vdpa_ndev(mvdev);
 	int err;
 
-	suspend_vqs(ndev);
+	if ((mvdev->status & VIRTIO_CONFIG_S_DRIVER_OK) && !mvdev->suspended)
+		suspend_vqs(ndev);
 	err = save_channels_info(ndev);
 	if (err)
 		goto err_mr;
