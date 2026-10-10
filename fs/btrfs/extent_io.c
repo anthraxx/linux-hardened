@@ -448,13 +448,15 @@ void extent_clear_unlock_delalloc(struct btrfs_inode *inode, u64 start, u64 end,
 			       start, end, page_ops);
 }
 
-static bool btrfs_verify_page(struct page *page, u64 start)
+static bool btrfs_verify_page(struct page *page, u64 start, u32 len)
 {
+	struct folio *folio = page_folio(page);
+
 	if (!fsverity_active(page->mapping->host) ||
 	    PageUptodate(page) ||
 	    start >= i_size_read(page->mapping->host))
 		return true;
-	return fsverity_verify_page(page);
+	return fsverity_verify_blocks(folio, len, offset_in_folio(folio, start));
 }
 
 static void end_page_read(struct page *page, bool uptodate, u64 start, u32 len)
@@ -464,7 +466,7 @@ static void end_page_read(struct page *page, bool uptodate, u64 start, u32 len)
 	ASSERT(page_offset(page) <= start &&
 	       start + len <= page_offset(page) + PAGE_SIZE);
 
-	if (uptodate && btrfs_verify_page(page, start))
+	if (uptodate && btrfs_verify_page(page, start, len))
 		btrfs_page_set_uptodate(fs_info, page, start, len);
 	else
 		btrfs_page_clear_uptodate(fs_info, page, start, len);
