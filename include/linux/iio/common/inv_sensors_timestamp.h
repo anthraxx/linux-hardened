@@ -62,6 +62,7 @@ struct inv_sensors_timestamp {
 	uint32_t new_mult;
 	uint32_t period;
 	struct inv_sensors_timestamp_acc chip_period;
+	bool init;
 };
 
 void inv_sensors_timestamp_init(struct inv_sensors_timestamp *ts,
@@ -88,7 +89,7 @@ static inline void inv_sensors_timestamp_reset(struct inv_sensors_timestamp *ts)
 	const struct inv_sensors_timestamp_interval interval_init = {0LL, 0LL};
 
 	ts->it = interval_init;
-	ts->timestamp = 0;
+	ts->init = false;
 }
 
 #endif
