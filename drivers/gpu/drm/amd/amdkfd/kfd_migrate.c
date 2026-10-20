@@ -258,7 +258,7 @@ static unsigned long svm_migrate_successful_pages(struct migrate_vma *migrate)
 	unsigned long i;
 
 	for (i = 0; i < migrate->npages; i++) {
-		if (migrate->src[i] & MIGRATE_PFN_VALID &&
+		if (migrate->dst[i] & MIGRATE_PFN_VALID &&
 		    migrate->src[i] & MIGRATE_PFN_MIGRATE)
 			cpages++;
 	}
@@ -300,14 +300,23 @@ svm_migrate_copy_to_vram(struct amdgpu_device *adev, struct svm_range *prange,
 	amdgpu_res_first(prange->ttm_res, ttm_res_offset,
 			 npages << PAGE_SHIFT, &cursor);
 	for (i = j = 0; i < npages; i++) {
-		struct page *spage;
+		struct page *spage = migrate_pfn_to_page(migrate->src[i]);
 
 		dst[i] = cursor.start + (j << PAGE_SHIFT);
 		migrate->dst[i] = svm_migrate_addr_to_pfn(adev, dst[i]);
-		svm_migrate_get_vram_page(prange, migrate->dst[i]);
-		migrate->dst[i] = migrate_pfn(migrate->dst[i]);
-
-		spage = migrate_pfn_to_page(migrate->src[i]);
+		/*
+		 * A reused svm_bo page may still be held by a CPU fault.
+		 * Reinitializing it would free it under this migration,
+		 * so leave this page in system memory.
+		 */
+		if (page_ref_count(pfn_to_page(migrate->dst[i]))) {
+			dst[i] = 0;
+			migrate->dst[i] = 0;
+			spage = NULL;
+		} else {
+			svm_migrate_get_vram_page(prange, migrate->dst[i]);
+			migrate->dst[i] = migrate_pfn(migrate->dst[i]);
+		}
 		if (spage && !is_zone_device_page(spage)) {
 			src[i] = dma_map_page(dev, spage, 0, PAGE_SIZE,
 					      DMA_BIDIRECTIONAL);
@@ -360,24 +369,20 @@ svm_migrate_copy_to_vram(struct amdgpu_device *adev, struct svm_range *prange,
 out_free_vram_pages:
 	if (r) {
 		pr_debug("failed %d to copy memory to vram\n", r);
-		while (i--) {
+		for (i = 0; i < npages; i++) {
+			if (!migrate->dst[i])
+				continue;
 			svm_migrate_put_vram_page(adev, dst[i]);
 			migrate->dst[i] = 0;
 		}
 	}
 
 #ifdef DEBUG_FORCE_MIXED_DOMAINS
-	for (i = 0, j = 0; i < npages; i += 4, j++) {
-		if (j & 1)
+	for (i = 0; i < npages; i++) {
+		if (((i / 4) & 1) || !migrate->dst[i])
 			continue;
 		svm_migrate_put_vram_page(adev, dst[i]);
 		migrate->dst[i] = 0;
-		svm_migrate_put_vram_page(adev, dst[i + 1]);
-		migrate->dst[i + 1] = 0;
-		svm_migrate_put_vram_page(adev, dst[i + 2]);
-		migrate->dst[i + 2] = 0;
-		svm_migrate_put_vram_page(adev, dst[i + 3]);
-		migrate->dst[i + 3] = 0;
 	}
 #endif
 
@@ -395,6 +400,7 @@ svm_migrate_vma_to_vram(struct amdgpu_device *adev, struct svm_range *prange,
 	struct dma_fence *mfence = NULL;
 	struct migrate_vma migrate = { 0 };
 	unsigned long cpages = 0;
+	unsigned long mpages = 0;
 	dma_addr_t *scratch;
 	void *buf;
 	int r = -ENOMEM;
@@ -443,8 +449,9 @@ svm_migrate_vma_to_vram(struct amdgpu_device *adev, struct svm_range *prange,
 	r = svm_migrate_copy_to_vram(adev, prange, &migrate, &mfence, scratch, ttm_res_offset);
 	migrate_vma_pages(&migrate);
 
+	mpages = svm_migrate_successful_pages(&migrate);
 	pr_debug("successful/cpages/npages 0x%lx/0x%lx/0x%lx\n",
-		svm_migrate_successful_pages(&migrate), cpages, migrate.npages);
+		mpages, cpages, migrate.npages);
 
 	svm_migrate_copy_done(adev, mfence);
 	migrate_vma_finalize(&migrate);
@@ -459,12 +466,12 @@ svm_migrate_vma_to_vram(struct amdgpu_device *adev, struct svm_range *prange,
 out_free:
 	kvfree(buf);
 out:
-	if (!r && cpages) {
+	if (!r && mpages) {
 		pdd = svm_range_get_pdd_by_adev(prange, adev);
 		if (pdd)
-			WRITE_ONCE(pdd->page_in, pdd->page_in + cpages);
+			WRITE_ONCE(pdd->page_in, pdd->page_in + mpages);
 
-		return cpages;
+		return mpages;
 	}
 	return r;
 }
