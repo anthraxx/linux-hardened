@@ -740,6 +740,8 @@ static u8 hci_cc_read_enc_key_size(struct hci_dev *hdev, void *data,
 		goto done;
 	}
 
+	clear_bit(HCI_CONN_ENC_KEY_SIZE_PEND, &conn->flags);
+
 	/* While unexpected, the read_enc_key_size command may fail. The most
 	 * secure approach is to then assume the key size is 0 to force a
 	 * disconnection.
@@ -3241,8 +3243,10 @@ static void hci_conn_complete_evt(struct hci_dev *hdev, void *data,
 					conn->enc_key_size = HCI_LINK_KEY_SIZE;
 				} else {
 					cp.handle = cpu_to_le16(conn->handle);
+					set_bit(HCI_CONN_ENC_KEY_SIZE_PEND, &conn->flags);
 					if (hci_send_cmd(hdev, HCI_OP_READ_ENC_KEY_SIZE,
 							 sizeof(cp), &cp)) {
+						clear_bit(HCI_CONN_ENC_KEY_SIZE_PEND, &conn->flags);
 						bt_dev_err(hdev, "sending read key size failed");
 						conn->enc_key_size = HCI_LINK_KEY_SIZE;
 					}
@@ -3701,8 +3705,11 @@ static void hci_encrypt_change_evt(struct hci_dev *hdev, void *data,
 		}
 
 		cp.handle = cpu_to_le16(conn->handle);
+		/* L2CAP holds incoming data back until the key size is known */
+		set_bit(HCI_CONN_ENC_KEY_SIZE_PEND, &conn->flags);
 		if (hci_send_cmd(hdev, HCI_OP_READ_ENC_KEY_SIZE,
 				 sizeof(cp), &cp)) {
+			clear_bit(HCI_CONN_ENC_KEY_SIZE_PEND, &conn->flags);
 			bt_dev_err(hdev, "sending read key size failed");
 			conn->enc_key_size = HCI_LINK_KEY_SIZE;
 			goto notify;
