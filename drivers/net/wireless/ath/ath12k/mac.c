@@ -2145,9 +2145,20 @@ static void ath12k_peer_assoc_h_eht(struct ath12k *ar,
 	const struct ieee80211_eht_mcs_nss_supp_20mhz_only *bw_20;
 	const struct ieee80211_eht_mcs_nss_supp_bw *bw;
 	struct ath12k_vif *arvif = (struct ath12k_vif *)vif->drv_priv;
+	const struct ieee80211_sta_eht_cap *own_eht_cap;
+	struct cfg80211_chan_def def;
 	u32 *rx_mcs, *tx_mcs;
+	u8 mcs15;
 
 	if (!sta->deflink.he_cap.has_he || !eht_cap->has_eht)
+		return;
+
+	if (WARN_ON(ath12k_mac_vif_chan(vif, &def)))
+		return;
+
+	own_eht_cap = ieee80211_get_eht_iftype_cap(&ar->mac.sbands[def.chan->band],
+						   vif->type);
+	if (!own_eht_cap)
 		return;
 
 	arg->eht_flag = true;
@@ -2162,6 +2173,16 @@ static void ath12k_peer_assoc_h_eht(struct ath12k *ar,
 	       sizeof(eht_cap->eht_cap_elem.mac_cap_info));
 	memcpy(arg->peer_eht_cap_phy, eht_cap->eht_cap_elem.phy_cap_info,
 	       sizeof(eht_cap->eht_cap_elem.phy_cap_info));
+
+	/*
+	 * Firmware rate control enables EHT-MCS15 based only on the peer's
+	 * MCS15 support bits, so keep only the ones we support ourselves.
+	 */
+	mcs15 = u8_get_bits(eht_cap->eht_cap_elem.phy_cap_info[6] &
+			    own_eht_cap->eht_cap_elem.phy_cap_info[6],
+			    IEEE80211_EHT_PHY_CAP6_MCS15_SUPP_MASK);
+	u8p_replace_bits(&((u8 *)arg->peer_eht_cap_phy)[6], mcs15,
+			 IEEE80211_EHT_PHY_CAP6_MCS15_SUPP_MASK);
 
 	rx_mcs = arg->peer_eht_rx_mcs_set;
 	tx_mcs = arg->peer_eht_tx_mcs_set;
