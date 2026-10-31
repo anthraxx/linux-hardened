@@ -674,6 +674,10 @@ static void userfaultfd_event_wait_completion(struct userfaultfd_ctx *ctx,
 		for_each_vma(vmi, vma) {
 			if (vma->vm_userfaultfd_ctx.ctx == release_new_ctx) {
 				vma_start_write(vma);
+				if (userfaultfd_wp(vma))
+					uffd_wp_range(vma, vma->vm_start,
+						      vma->vm_end - vma->vm_start,
+						      false);
 				vma->vm_userfaultfd_ctx = NULL_VM_UFFD_CTX;
 				userfaultfd_set_vm_flags(vma,
 							 vma->vm_flags & ~__VM_UFFD_FLAGS);
