@@ -229,14 +229,16 @@ static long __bpf_get_stackid(struct bpf_map *map,
 	u64 *ips;
 	bool hash_matches;
 
-	if (trace->nr <= skip)
-		/* skipping more than usable stack trace */
-		return -EFAULT;
-
 	max_depth = map->value_size / stack_map_data_size(map) + skip;
 	if (max_depth > sysctl_perf_event_max_stack)
 		max_depth = sysctl_perf_event_max_stack;
-	trace_nr = min_t(u32, trace->nr - skip, max_depth - skip);
+	/* the entry is released already, an NMI can change trace->nr */
+	trace_nr = min_t(u32, READ_ONCE(trace->nr), max_depth);
+	if (trace_nr <= skip)
+		/* skipping more than usable stack trace */
+		return -EFAULT;
+
+	trace_nr -= skip;
 	trace_len = trace_nr * sizeof(u64);
 	ips = trace->ip + skip;
 	hash = jhash2((u32 *)ips, trace_len / sizeof(u32), 0);
