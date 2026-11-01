@@ -173,7 +173,14 @@ static void rt6_uncached_list_flush_dev(struct net_device *dev)
 		list_for_each_entry_safe(rt, safe, &ul->head, dst.rt_uncached) {
 			struct inet6_dev *rt_idev = rt->rt6i_idev;
 			struct net_device *rt_dev = rt->dst.dev;
+			struct fib6_info *from;
 			bool handled = false;
+			bool release_fib;
+
+			rcu_read_lock();
+			from = rcu_dereference(rt->from);
+			release_fib = from && from->fib6_destroying;
+			rcu_read_unlock();
 
 			if (rt_idev && rt_idev->dev == dev) {
 				rt->rt6i_idev = in6_dev_get(blackhole_netdev);
@@ -188,6 +195,12 @@ static void rt6_uncached_list_flush_dev(struct net_device *dev)
 						   GFP_ATOMIC);
 				handled = true;
 			}
+
+			if (handled || release_fib) {
+				from = unrcu_pointer(xchg(&rt->from, NULL));
+				fib6_info_release(from);
+			}
+
 			if (handled)
 				list_move(&rt->dst.rt_uncached,
 					  &ul->quarantine);
