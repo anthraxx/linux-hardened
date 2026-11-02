@@ -3148,7 +3148,7 @@ int __hci_cmd_send(struct hci_dev *hdev, u16 opcode, u32 plen,
 EXPORT_SYMBOL(__hci_cmd_send);
 
 /* Get data from the previously sent command */
-void *hci_sent_cmd_data(struct hci_dev *hdev, __u16 opcode)
+void *hci_sent_cmd_data_len(struct hci_dev *hdev, __u16 opcode, size_t *len)
 {
 	struct hci_command_hdr *hdr;
 
@@ -3162,7 +3162,16 @@ void *hci_sent_cmd_data(struct hci_dev *hdev, __u16 opcode)
 
 	BT_DBG("%s opcode 0x%4.4x", hdev->name, opcode);
 
+	if (len)
+		*len = hdev->sent_cmd->len - HCI_COMMAND_HDR_SIZE;
+
 	return hdev->sent_cmd->data + HCI_COMMAND_HDR_SIZE;
+}
+
+/* Get data from the previously sent command */
+void *hci_sent_cmd_data(struct hci_dev *hdev, __u16 opcode)
+{
+	return hci_sent_cmd_data_len(hdev, opcode, NULL);
 }
 
 /* Get data from last received event */
