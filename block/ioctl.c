@@ -142,7 +142,9 @@ static int blk_ioctl_secure_erase(struct block_device *bdev, blk_mode_t mode,
 
 	start = range[0];
 	len = range[1];
-	if ((start & 511) || (len & 511))
+	if ((start | len) & (bdev_logical_block_size(bdev) - 1))
+		return -EINVAL;
+	if (!len)
 		return -EINVAL;
 	if (check_add_overflow(start, len, &end) ||
 	    end > bdev_nr_bytes(bdev))
