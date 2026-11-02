@@ -5521,10 +5521,12 @@ read_again:
 		}
 
 		if (!skb) {
+			unsigned int metasize = ctx.xdp.data - ctx.xdp.data_meta;
+
 			/* XDP program may expand or reduce tail */
 			buf1_len = ctx.xdp.data_end - ctx.xdp.data;
 
-			skb = napi_alloc_skb(&ch->rx_napi, buf1_len);
+			skb = napi_alloc_skb(&ch->rx_napi, metasize + buf1_len);
 			if (!skb) {
 				rx_dropped++;
 				error = 1;
@@ -5532,8 +5534,12 @@ read_again:
 			}
 
 			/* XDP program may adjust header */
-			skb_copy_to_linear_data(skb, ctx.xdp.data, buf1_len);
+			skb_copy_to_linear_data(skb, ctx.xdp.data_meta,
+						metasize + buf1_len);
+			skb_reserve(skb, metasize);
 			skb_put(skb, buf1_len);
+			if (metasize)
+				skb_metadata_set(skb, metasize);
 
 			/* Data payload copied into SKB, page ready for recycle */
 			page_pool_recycle_direct(rx_q->page_pool, buf->page);
