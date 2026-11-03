@@ -889,7 +889,7 @@ svm_range_split_array(void *ppnew, void *ppold, size_t size,
 	d = (new_start == old_start) ? new_n * size : 0;
 	memcpy(old, pold + d, old_n * size);
 
-	kvfree(pold);
+	/* The caller frees pold once all arrays of the range are split */
 	*(void **)ppold = old;
 	*(void **)ppnew = new;
 
@@ -900,15 +900,36 @@ static int
 svm_range_split_pages(struct svm_range *new, struct svm_range *old,
 		      uint64_t start, uint64_t last)
 {
+	dma_addr_t *old_dma[MAX_GPU_INSTANCE];
 	uint64_t npages = last - start + 1;
 	int i, r;
 
+	/*
+	 * Split the arrays of all GPUs before replacing any of them, the old
+	 * range must stay intact if one fails.
+	 */
 	for (i = 0; i < MAX_GPU_INSTANCE; i++) {
-		r = svm_range_split_array(&new->dma_addr[i], &old->dma_addr[i],
+		old_dma[i] = old->dma_addr[i];
+		r = svm_range_split_array(&new->dma_addr[i], &old_dma[i],
 					  sizeof(*old->dma_addr[i]), old->start,
 					  npages, new->start, new->npages);
-		if (r)
+		if (r) {
+			/* The old range still owns the DMA mappings. */
+			while (i--) {
+				if (old_dma[i] == old->dma_addr[i])
+					continue;
+				kvfree(old_dma[i]);
+				kvfree(new->dma_addr[i]);
+				new->dma_addr[i] = NULL;
+			}
 			return r;
+		}
+	}
+	for (i = 0; i < MAX_GPU_INSTANCE; i++) {
+		if (old_dma[i] == old->dma_addr[i])
+			continue;
+		kvfree(old->dma_addr[i]);
+		old->dma_addr[i] = old_dma[i];
 	}
 
 	return 0;
