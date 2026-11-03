@@ -21,6 +21,9 @@
 #include <net/netfilter/nf_conntrack_zones.h>
 #include <net/netfilter/nf_synproxy.h>
 
+#define NF_RECURSION_LIMIT	2
+
+static DEFINE_PER_CPU(u8, synproxy_recursion);
 static DEFINE_MUTEX(synproxy_mutex);
 
 unsigned int synproxy_net_id;
@@ -438,7 +441,16 @@ synproxy_send_tcp(struct net *net,
 		nf_conntrack_get(nfct);
 	}
 
+	local_bh_disable();
+	if (unlikely(__this_cpu_read(synproxy_recursion) > NF_RECURSION_LIMIT)) {
+		local_bh_enable();
+		goto free_nskb;
+	}
+
+	__this_cpu_inc(synproxy_recursion);
 	ip_local_out(net, nskb->sk, nskb);
+	__this_cpu_dec(synproxy_recursion);
+	local_bh_enable();
 	return;
 
 free_nskb:
@@ -863,7 +875,16 @@ synproxy_send_tcp_ipv6(struct net *net,
 		nf_conntrack_get(nfct);
 	}
 
+	local_bh_disable();
+	if (unlikely(__this_cpu_read(synproxy_recursion) > NF_RECURSION_LIMIT)) {
+		local_bh_enable();
+		goto free_nskb;
+	}
+
+	__this_cpu_inc(synproxy_recursion);
 	ip6_local_out(net, nskb->sk, nskb);
+	__this_cpu_dec(synproxy_recursion);
+	local_bh_enable();
 	return;
 
 free_nskb:
