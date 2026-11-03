@@ -3947,8 +3947,7 @@ static unsigned int ata_scsi_mode_select_xlat(struct ata_queued_cmd *qc)
 	 * No mode subpages are supported.
 	 */
 	if (spg) {
-		fp = (p[0] & 0x40) ? 1 : 0;
-		fp += hdr_len + bd_len;
+		fp = hdr_len + bd_len + 1;
 		goto invalid_param;
 	}
 	if (pg_len > len)
