@@ -2371,6 +2371,10 @@ static int fuse_write_begin(struct file *file, struct address_space *mapping,
 
 	WARN_ON(!fc->writeback_cache);
 
+	fsize = i_size_read(mapping->host);
+	if (pos > fsize)
+		truncate_pagecache_range(mapping->host, fsize, pos - 1);
+
 	page = grab_cache_page_write_begin(mapping, index);
 	if (!page)
 		goto error;
