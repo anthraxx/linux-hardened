@@ -447,6 +447,7 @@ static void gfx_v11_0_free_microcode(struct amdgpu_device *adev)
 	adev->gfx.rlc_fw = NULL;
 	release_firmware(adev->gfx.mec_fw);
 	adev->gfx.mec_fw = NULL;
+	amdgpu_ucode_release(&adev->gfx.imu_fw);
 
 	kfree(adev->gfx.rlc.register_list_format);
 }
