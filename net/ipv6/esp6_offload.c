@@ -58,6 +58,7 @@ static struct sk_buff *esp6_gro_receive(struct list_head *head,
 	__be32 spi;
 	int nhoff;
 
+	skb_gro_frag0_invalidate(skb);
 	if (!pskb_pull(skb, offset))
 		return NULL;
 
