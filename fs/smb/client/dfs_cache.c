@@ -1057,35 +1057,27 @@ out_unlock:
  *
  * @xid: syscall id
  * @ses: smb session
- * @cp: codepage
- * @remap: type of character remapping for paths
- * @path: path to lookup in DFS referral cache
+ * @path: canonical DFS path to lookup in DFS referral cache
  * @it: DFS target iterator
  *
  * Return zero if the target hint was updated successfully, otherwise non-zero.
  */
 int dfs_cache_update_tgthint(const unsigned int xid, struct cifs_ses *ses,
-			     const struct nls_table *cp, int remap, const char *path,
-			     const struct dfs_cache_tgt_iterator *it)
+			     const char *path, const struct dfs_cache_tgt_iterator *it)
 {
 	struct cache_dfs_tgt *t;
 	struct cache_entry *ce;
-	const char *npath;
 	int rc = 0;
 
-	npath = dfs_cache_canonical_path(path, cp, remap);
-	if (IS_ERR(npath))
-		return PTR_ERR(npath);
+	cifs_dbg(FYI, "%s: update target hint - path: %s\n", __func__, path);
 
-	cifs_dbg(FYI, "%s: update target hint - path: %s\n", __func__, npath);
-
-	rc = cache_refresh_path(xid, ses, npath);
+	rc = cache_refresh_path(xid, ses, path);
 	if (rc)
-		goto out_free_path;
+		return rc;
 
 	down_write(&htable_rw_lock);
 
-	ce = lookup_cache_entry(npath);
+	ce = lookup_cache_entry(path);
 	if (IS_ERR(ce)) {
 		rc = PTR_ERR(ce);
 		goto out_unlock;
@@ -1107,8 +1099,6 @@ int dfs_cache_update_tgthint(const unsigned int xid, struct cifs_ses *ses,
 
 out_unlock:
 	up_write(&htable_rw_lock);
-out_free_path:
-	kfree(npath);
 	return rc;
 }
 
