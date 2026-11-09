@@ -1256,13 +1256,19 @@ static int hci_disable_ext_adv_instance_sync(struct hci_dev *hdev, u8 instance)
 	/* If request specifies an instance that doesn't exist, fail */
 	if (instance > 0) {
 		struct adv_info *adv;
+		bool enabled = false;
 
+		hci_dev_lock(hdev);
 		adv = hci_find_adv_instance(hdev, instance);
+		if (adv)
+			enabled = adv->enabled;
+		hci_dev_unlock(hdev);
+
 		if (!adv)
 			return -EINVAL;
 
 		/* If not enabled there is nothing to do */
-		if (!adv->enabled)
+		if (!enabled)
 			return 0;
 	}
 
