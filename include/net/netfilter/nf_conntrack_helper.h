@@ -29,6 +29,8 @@ enum nf_ct_helper_flags {
 
 #define NF_CT_HELPER_NAME_LEN	16
 
+#define NF_CT_MAX_EXPECT_CHAIN_LEN	8
+
 struct nf_conntrack_helper {
 	struct hlist_node hnode;	/* Internal use. */
 
@@ -133,6 +135,19 @@ static inline void *nfct_help_data(const struct nf_conn *ct)
 }
 
 void nf_conntrack_helper_pernet_init(struct net *net);
+
+static inline bool nf_ct_master_acceptable(const struct nf_conn *m)
+{
+	unsigned int depth = 0;
+
+	while (m->master) {
+		if (++depth >= NF_CT_MAX_EXPECT_CHAIN_LEN)
+			return false;
+		m = m->master;
+	}
+
+	return true;
+}
 
 int nf_conntrack_helper_init(void);
 void nf_conntrack_helper_fini(void);
