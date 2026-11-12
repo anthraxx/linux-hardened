@@ -1133,6 +1133,8 @@ static inline bool put_devmap_managed_page(struct page *page)
 #define folio_ref_zero_or_close_to_overflow(folio) \
 	((unsigned int) folio_ref_count(folio) + 127u <= 127u)
 
+#define FOLIO_REF_COUNT_FLUSH_LIMIT	(INT_MAX - (1U << 27))
+
 /**
  * folio_get - Increment the reference count on a folio.
  * @folio: The folio.
