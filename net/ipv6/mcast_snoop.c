@@ -56,6 +56,8 @@ static int ipv6_mc_check_exthdrs(struct sk_buff *skb)
 	if (nexthdr != IPPROTO_ICMPV6)
 		return -ENOMSG;
 
+	if (unlikely((u64)skb_headroom(skb) + offset >= U16_MAX))
+		return -EINVAL;
 	skb_set_transport_header(skb, offset);
 
 	return 0;
