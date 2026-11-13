@@ -440,7 +440,9 @@ static int parse_ipv6hdr(struct sk_buff *skb, struct sw_flow_key *key)
 		return -EPROTO;
 
 	nh_len = payload_ofs - nh_ofs;
-	skb_set_transport_header(skb, nh_ofs + nh_len);
+	if (unlikely((u64)skb_headroom(skb) + payload_ofs >= U16_MAX))
+		return -EPROTO;
+	skb_set_transport_header(skb, payload_ofs);
 	key->ip.proto = nexthdr;
 	return nh_len;
 }
