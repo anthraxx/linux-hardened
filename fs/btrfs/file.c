@@ -2732,7 +2732,10 @@ static int btrfs_punch_hole(struct file *file, loff_t offset, loff_t len)
 	inode->i_mtime = current_time(inode);
 	inode->i_ctime = inode->i_mtime;
 	ret = btrfs_update_inode(trans, root, BTRFS_I(inode));
-	updated_inode = true;
+	if (ret)
+		btrfs_abort_transaction(trans, ret);
+	else
+		updated_inode = true;
 	btrfs_end_transaction(trans);
 	btrfs_btree_balance_dirty(fs_info);
 out:
@@ -2759,6 +2762,8 @@ out_only_mutex:
 			int ret2;
 
 			ret = btrfs_update_inode(trans, root, BTRFS_I(inode));
+			if (ret)
+				btrfs_abort_transaction(trans, ret);
 			ret2 = btrfs_end_transaction(trans);
 			if (!ret)
 				ret = ret2;
