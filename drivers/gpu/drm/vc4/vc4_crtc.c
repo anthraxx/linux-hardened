@@ -903,38 +903,15 @@ static void vc4_async_page_flip_fence_complete(struct dma_fence *fence,
 	dma_fence_put(fence);
 }
 
-static int vc4_async_set_fence_cb(struct drm_device *dev,
-				  struct vc4_async_flip_state *flip_state)
+static void vc4_async_set_fence_cb(struct vc4_async_flip_state *flip_state,
+				   struct dma_fence *fence)
 {
-	struct drm_framebuffer *fb = flip_state->fb;
-	struct drm_gem_dma_object *dma_bo = drm_fb_dma_get_gem_obj(fb, 0);
-	struct vc4_dev *vc4 = to_vc4_dev(dev);
-	struct dma_fence *fence;
-	int ret;
+	if (fence && !dma_fence_add_callback(fence, &flip_state->cb.fence,
+					     vc4_async_page_flip_fence_complete))
+		return;
 
-	if (!vc4->is_vc5) {
-		struct vc4_bo *bo = to_vc4_bo(&dma_bo->base);
-
-		return vc4_queue_seqno_cb(dev, &flip_state->cb.seqno, bo->seqno,
-					  vc4_async_page_flip_seqno_complete);
-	}
-
-	ret = dma_resv_get_singleton(dma_bo->base.resv, DMA_RESV_USAGE_READ, &fence);
-	if (ret)
-		return ret;
-
-	/* If there's no fence, complete the page flip immediately */
-	if (!fence) {
-		vc4_async_page_flip_fence_complete(fence, &flip_state->cb.fence);
-		return 0;
-	}
-
-	/* If the fence has already been completed, complete the page flip */
-	if (dma_fence_add_callback(fence, &flip_state->cb.fence,
-				   vc4_async_page_flip_fence_complete))
-		vc4_async_page_flip_fence_complete(fence, &flip_state->cb.fence);
-
-	return 0;
+	/* No fence or the fence has already signaled. Complete the flip immediately. */
+	vc4_async_page_flip_fence_complete(fence, &flip_state->cb.fence);
 }
 
 static int
@@ -944,12 +921,25 @@ vc4_async_page_flip_common(struct drm_crtc *crtc,
 			   uint32_t flags)
 {
 	struct drm_device *dev = crtc->dev;
+	struct vc4_dev *vc4 = to_vc4_dev(dev);
+	struct drm_gem_dma_object *dma_bo = drm_fb_dma_get_gem_obj(fb, 0);
 	struct drm_plane *plane = crtc->primary;
 	struct vc4_async_flip_state *flip_state;
+	struct dma_fence *fence = NULL;
+	int ret;
 
 	flip_state = kzalloc(sizeof(*flip_state), GFP_KERNEL);
 	if (!flip_state)
 		return -ENOMEM;
+
+	if (vc4->is_vc5) {
+		ret = dma_resv_get_singleton(dma_bo->base.resv, DMA_RESV_USAGE_READ,
+					     &fence);
+		if (ret) {
+			kfree(flip_state);
+			return ret;
+		}
+	}
 
 	drm_framebuffer_get(fb);
 	flip_state->fb = fb;
@@ -976,7 +966,14 @@ vc4_async_page_flip_common(struct drm_crtc *crtc,
 	 */
 	drm_atomic_set_fb_for_plane(plane->state, fb);
 
-	vc4_async_set_fence_cb(dev, flip_state);
+	if (vc4->is_vc5) {
+		vc4_async_set_fence_cb(flip_state, fence);
+	} else {
+		struct vc4_bo *bo = to_vc4_bo(&dma_bo->base);
+
+		vc4_queue_seqno_cb(dev, &flip_state->cb.seqno, bo->seqno,
+				   vc4_async_page_flip_seqno_complete);
+	}
 
 	/* Driver takes ownership of state on successful async commit. */
 	return 0;
