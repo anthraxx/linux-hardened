@@ -2113,7 +2113,8 @@ static void mlx5e_handle_rx_cqe_mpwrq_shampo(struct mlx5e_rq *rq, struct mlx5_cq
 
 	stats->gro_match_packets += match;
 
-	if (*skb && (!match || !(mlx5e_hw_gro_skb_has_enough_space(*skb, data_bcnt)))) {
+	if (*skb && (!match || !(mlx5e_hw_gro_skb_has_enough_space(*skb, data_bcnt) &&
+				 mlx5e_ktls_shampo_can_merge(*skb, cqe)))) {
 		match = false;
 		mlx5e_shampo_flush_skb(rq, cqe, match);
 	}
