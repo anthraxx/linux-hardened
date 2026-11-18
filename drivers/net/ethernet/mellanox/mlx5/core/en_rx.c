@@ -2383,6 +2383,18 @@ static void mlx5e_handle_rx_cqe_mpwrq_shampo(struct mlx5e_rq *rq, struct mlx5_cq
 
 	stats->gro_match_packets += match;
 
+#ifdef CONFIG_MLX5_EN_TLS
+	if (*skb && match) {
+		u8 tls_offload = get_cqe_tls_offload(cqe);
+
+		/* Only the first CQE sets skb->decrypted and handles TLS
+		 * resync requests and errors.
+		 */
+		if (unlikely(tls_offload > CQE_TLS_OFFLOAD_DECRYPTED) ||
+		    (tls_offload == CQE_TLS_OFFLOAD_DECRYPTED) != (*skb)->decrypted)
+			match = false;
+	}
+#endif
 	if (*skb && (!match || !(mlx5e_hw_gro_skb_has_enough_space(*skb, data_bcnt)))) {
 		match = false;
 		mlx5e_shampo_flush_skb(rq, cqe, match);
