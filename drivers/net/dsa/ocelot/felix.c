@@ -1118,8 +1118,19 @@ static int felix_port_enable(struct dsa_switch *ds, int port,
 
 	if (ocelot->npi >= 0) {
 		struct net_device *master = dsa_port_to_master(dp);
+		int cpu;
 
-		if (felix_cpu_port_for_master(ds, master) != ocelot->npi) {
+		/* Do not use master->dsa_ptr for a physical master. It is
+		 * NULL before DSA sets up the master and after it tears it
+		 * down, and opening a user port can reach this check in both
+		 * cases.
+		 */
+		if (netif_is_lag_master(master))
+			cpu = felix_cpu_port_for_master(ds, master);
+		else
+			cpu = dp->cpu_dp->index;
+
+		if (cpu != ocelot->npi) {
 			dev_err(ds->dev, "Multiple masters are not allowed\n");
 			return -EINVAL;
 		}
