@@ -9946,6 +9946,9 @@ static int perf_swevent_match(struct perf_event *event,
 				struct perf_sample_data *data,
 				struct pt_regs *regs)
 {
+	if (*this_cpu_ptr(event->pmu->pmu_disable_count))
+		return 0;
+
 	if (event->attr.type != type)
 		return 0;
 
@@ -10330,6 +10333,9 @@ static int perf_tp_event_match(struct perf_event *event,
 				struct perf_raw_record *raw,
 				struct pt_regs *regs)
 {
+	if (*this_cpu_ptr(event->pmu->pmu_disable_count))
+		return 0;
+
 	if (event->hw.state & PERF_HES_STOPPED)
 		return 0;
 	/*
