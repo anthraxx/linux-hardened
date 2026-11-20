@@ -252,6 +252,7 @@ SYM_FUNC_END(idmap_cpu_replace_ttbr1)
 	orr	pte, pte, pte_flags
 	str	pte, [temp_pte, #8 * (\level + 1)]
 	dsb	nshst
+	isb
 	.endm
 
 /*
