@@ -596,10 +596,15 @@ static int snd_timer_start1(struct snd_timer_instance *timeri,
 static int snd_timer_start_slave(struct snd_timer_instance *timeri,
 				 bool start)
 {
+	struct snd_timer *timer;
 	unsigned long flags;
 	int err;
 
 	spin_lock_irqsave(&slave_active_lock, flags);
+	timer = timeri->timer;
+	/* The timer interrupt also updates timeri->flags under timer->lock. */
+	if (timer)
+		spin_lock(&timer->lock);
 	if (timeri->flags & SNDRV_TIMER_IFLG_DEAD) {
 		err = -EINVAL;
 		goto unlock;
@@ -609,16 +614,16 @@ static int snd_timer_start_slave(struct snd_timer_instance *timeri,
 		goto unlock;
 	}
 	timeri->flags |= SNDRV_TIMER_IFLG_RUNNING;
-	if (timeri->master && timeri->timer) {
-		spin_lock(&timeri->timer->lock);
+	if (timeri->master && timer) {
 		list_add_tail(&timeri->active_list,
 			      &timeri->master->slave_active_head);
 		snd_timer_notify1(timeri, start ? SNDRV_TIMER_EVENT_START :
 				  SNDRV_TIMER_EVENT_CONTINUE);
-		spin_unlock(&timeri->timer->lock);
 	}
 	err = 1; /* delayed start */
  unlock:
+	if (timer)
+		spin_unlock(&timer->lock);
 	spin_unlock_irqrestore(&slave_active_lock, flags);
 	return err;
 }
@@ -674,20 +679,23 @@ static int snd_timer_stop1(struct snd_timer_instance *timeri, bool stop)
 /* stop/pause a slave timer */
 static int snd_timer_stop_slave(struct snd_timer_instance *timeri, bool stop)
 {
+	struct snd_timer *timer;
 	unsigned long flags;
 	bool running;
 
 	spin_lock_irqsave(&slave_active_lock, flags);
+	timer = timeri->timer;
+	if (timer)
+		spin_lock(&timer->lock);
 	running = timeri->flags & SNDRV_TIMER_IFLG_RUNNING;
 	timeri->flags &= ~SNDRV_TIMER_IFLG_RUNNING;
-	if (timeri->timer) {
-		spin_lock(&timeri->timer->lock);
+	if (timer) {
 		list_del_init(&timeri->ack_list);
 		list_del_init(&timeri->active_list);
 		if (running)
 			snd_timer_notify1(timeri, stop ? SNDRV_TIMER_EVENT_STOP :
 					  SNDRV_TIMER_EVENT_PAUSE);
-		spin_unlock(&timeri->timer->lock);
+		spin_unlock(&timer->lock);
 	}
 	spin_unlock_irqrestore(&slave_active_lock, flags);
 	return running ? 0 : -EBUSY;
