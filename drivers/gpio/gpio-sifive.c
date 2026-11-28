@@ -251,7 +251,7 @@ static int sifive_gpio_probe(struct platform_device *pdev)
 	girq->default_type = IRQ_TYPE_NONE;
 
 	platform_set_drvdata(pdev, chip);
-	return gpiochip_add_data(&chip->gc, chip);
+	return devm_gpiochip_add_data(dev, &chip->gc, chip);
 }
 
 static const struct of_device_id sifive_gpio_match[] = {
