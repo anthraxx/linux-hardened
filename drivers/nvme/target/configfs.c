@@ -784,7 +784,7 @@ static ssize_t nvmet_passthru_device_path_show(struct config_item *item,
 {
 	struct nvmet_subsys *subsys = to_subsys(item->ci_parent);
 
-	return snprintf(page, PAGE_SIZE, "%s\n", subsys->passthru_ctrl_path);
+	return scnprintf(page, PAGE_SIZE, "%s\n", subsys->passthru_ctrl_path);
 }
 
 static ssize_t nvmet_passthru_device_path_store(struct config_item *item,
