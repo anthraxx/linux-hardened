@@ -12,6 +12,7 @@
 #define pr_fmt(fmt) "LSM: " fmt
 
 #include <linux/bpf.h>
+#include <linux/bpf_lsm.h>
 #include <linux/capability.h>
 #include <linux/dcache.h>
 #include <linux/export.h>
@@ -1543,6 +1544,8 @@ static void inode_free_by_rcu(struct rcu_head *head)
 	/*
 	 * The rcu head is at the start of the inode blob
 	 */
+	if (bpf_lsm_initialized)
+		bpf_inode_storage_free(head);
 	kmem_cache_free(lsm_inode_cache, head);
 }
 
