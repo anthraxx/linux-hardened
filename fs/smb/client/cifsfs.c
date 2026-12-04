@@ -302,10 +302,10 @@ static void cifs_kill_sb(struct super_block *sb)
 		flush_workqueue(deferredclose_wq);
 
 		/*
-		 * Wait for all in-flight AIO contexts to finish cleanup so
-		 * that their cifsFileInfo final puts have been queued, then
-		 * drain the workqueues so the dentry refs are dropped before
-		 * kill_anon_super().
+		 * Wait for all in-flight AIO contexts and oplock breaks to
+		 * finish cleanup so that their cifsFileInfo final puts have
+		 * been queued, then drain the workqueues so the dentry refs
+		 * are dropped before kill_anon_super().
 		 */
 		wait_var_event(&cifs_sb->outstanding_aio,
 			       !atomic_read(&cifs_sb->outstanding_aio));
