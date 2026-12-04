@@ -257,9 +257,9 @@ SYM_FUNC_START(__switch_to)
 	REG_S s10, TASK_THREAD_S10_RA(a3)
 	REG_S s11, TASK_THREAD_S11_RA(a3)
 
-	/* save the user space access flag */
+	/* Save and clear the user space access flag. */
 	li    s0, SR_SUM
-	csrr  s1, CSR_STATUS
+	csrrc s1, CSR_STATUS, s0
 	and   s1, s1, s0
 	REG_S s1, TASK_THREAD_STATUS_RA(a3)
 
