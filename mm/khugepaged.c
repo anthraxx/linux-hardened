@@ -1507,6 +1507,12 @@ int collapse_pte_mapped_thp(struct mm_struct *mm, unsigned long addr,
 		goto drop_hpage;
 	}
 
+	/* Leave any uninitialized folios to the page fault path. */
+	if (!PageUptodate(hpage)) {
+		result = SCAN_FAIL;
+		goto drop_hpage;
+	}
+
 	switch (result) {
 	case SCAN_SUCCEED:
 		break;
