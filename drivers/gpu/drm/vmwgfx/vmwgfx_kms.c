@@ -148,12 +148,17 @@ static void vmw_cursor_update_mob(struct vmw_private *dev_priv,
 void vmw_du_destroy_cursor_mob_array(struct vmw_cursor_plane *vcp)
 {
 	size_t i;
+	int ret;
 
 	for (i = 0; i < ARRAY_SIZE(vcp->cursor_mob); i++) {
 		if (vcp->cursor_mob[i] != NULL) {
+			ret = ttm_bo_reserve(vcp->cursor_mob[i], false, false, NULL);
+			if (WARN_ON_ONCE(ret))
+				continue;
+
 			ttm_bo_unpin(vcp->cursor_mob[i]);
+			ttm_bo_unreserve(vcp->cursor_mob[i]);
 			ttm_bo_put(vcp->cursor_mob[i]);
-			kfree(vcp->cursor_mob[i]);
 			vcp->cursor_mob[i] = NULL;
 		}
 	}
