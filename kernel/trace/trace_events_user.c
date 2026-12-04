@@ -823,6 +823,10 @@ static int destroy_user_event(struct user_event *user)
 	LIST_HEAD(fields);
 	int ret = 0;
 
+	/* If there is a reference to a dynamic event */
+	if (trace_event_dyn_busy(&user->call))
+		return -EBUSY;
+
 	/*
 	 * Detach the fields before removing the call. Removing the event
 	 * frees the field list memory (trace_destroy_fields() is run on
