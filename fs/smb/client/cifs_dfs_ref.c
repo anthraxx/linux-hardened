@@ -154,7 +154,7 @@ char *cifs_compose_mount_options(const char *sb_mountdata,
 		if (WARN_ON_ONCE(!ref->node_name || ref->path_consumed < 0))
 			return ERR_PTR(-EINVAL);
 
-		if (strlen(fullpath) - ref->path_consumed) {
+		if ((size_t)ref->path_consumed < strlen(fullpath)) {
 			prepath = fullpath + ref->path_consumed;
 			/* skip initial delimiter */
 			if (*prepath == '/' || *prepath == '\\')
