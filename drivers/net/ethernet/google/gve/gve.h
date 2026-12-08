@@ -710,11 +710,13 @@ struct gve_priv {
 	struct work_struct stats_report_task;
 	/* Protects the priv->tx/priv->rx arrays against stats readers that
 	 * do not hold rtnl_lock.
+	 * Also protects base_net_stats.
 	 */
 	spinlock_t stats_lock;
 	unsigned long service_task_flags;
 	unsigned long state_flags;
 
+	struct rtnl_link_stats64 base_net_stats;
 	struct gve_stats_report *stats_report;
 	u64 stats_report_len;
 	dma_addr_t stats_report_bus; /* dma address for the stats report */
