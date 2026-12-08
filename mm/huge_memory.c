@@ -1688,6 +1688,7 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 {
 	pmd_t orig_pmd;
 	spinlock_t *ptl;
+	bool flush_early;
 
 	tlb_change_page_size(tlb, HPAGE_PMD_SIZE);
 
@@ -1704,16 +1705,25 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 						tlb->fullmm);
 	arch_check_zapped_pmd(vma, orig_pmd);
 	tlb_remove_pmd_tlb_entry(tlb, pmd, addr);
+	/*
+	 * Flush under the PMD lock if stale translations could still write
+	 * to a file mapping that supports writeback.
+	 */
+	flush_early = tlb_can_delay_rmap() && !tlb->fullmm &&
+		      pmd_present(orig_pmd) && pmd_dirty(orig_pmd) &&
+		      vma->vm_file && mapping_can_writeback(vma->vm_file->f_mapping);
 	if (vma_is_special_huge(vma)) {
 		if (arch_needs_pgtable_deposit())
 			zap_deposited_table(tlb->mm, pmd);
+		if (flush_early && vma_is_fsdax(vma))
+			tlb_flush_mmu_tlbonly(tlb);
 		spin_unlock(ptl);
 	} else if (is_huge_zero_pmd(orig_pmd)) {
 		zap_deposited_table(tlb->mm, pmd);
 		spin_unlock(ptl);
 	} else {
 		struct page *page = NULL;
-		int flush_needed = 1;
+		bool queue_page = true, force_flush = false;
 
 		if (pmd_present(orig_pmd)) {
 			page = pmd_page(orig_pmd);
@@ -1724,7 +1734,7 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 			VM_BUG_ON(!is_pmd_migration_entry(orig_pmd));
 			entry = pmd_to_swp_entry(orig_pmd);
 			page = pfn_swap_entry_to_page(entry);
-			flush_needed = 0;
+			queue_page = false;
 		} else
 			WARN_ONCE(1, "Non present huge pmd without pmd migration enabled!");
 
@@ -1738,6 +1748,12 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 
 			if (pmd_present(orig_pmd) && pmd_dirty(orig_pmd))
 				folio_mark_dirty(page_folio(page));
+			if (flush_early) {
+				force_flush = __tlb_remove_page_size(tlb,
+						encode_page(page, 0), HPAGE_PMD_SIZE);
+				queue_page = false;
+				tlb_flush_mmu_tlbonly(tlb);
+			}
 		}
 
 		/* Remove the rmap after transferring the dirty bit to the folio. */
@@ -1747,8 +1763,10 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 		}
 
 		spin_unlock(ptl);
-		if (flush_needed)
+		if (queue_page)
 			tlb_remove_page_size(tlb, page, HPAGE_PMD_SIZE);
+		else if (force_flush)
+			tlb_flush_mmu(tlb);
 	}
 	return 1;
 }

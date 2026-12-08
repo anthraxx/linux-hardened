@@ -1441,7 +1441,7 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
 			if (!PageAnon(page)) {
 				if (pte_dirty(ptent)) {
 					set_page_dirty(page);
-					if (tlb_delay_rmap(tlb)) {
+					if (tlb_can_delay_rmap()) {
 						delay_rmap = 1;
 						force_flush = 1;
 					}
