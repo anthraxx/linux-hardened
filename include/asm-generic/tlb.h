@@ -265,6 +265,8 @@ extern bool __tlb_remove_page_size(struct mmu_gather *tlb, struct page *page,
 				   int page_size);
 #endif
 
+#define tlb_can_delay_rmap() (!IS_ENABLED(CONFIG_MMU_GATHER_NO_GATHER))
+
 /*
  * struct mmu_gather is an opaque type used by the mm code for passing around
  * any data needed by arch specific code for tlb_remove_page.
