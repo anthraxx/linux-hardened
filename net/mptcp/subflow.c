@@ -714,6 +714,7 @@ static void subflow_ulp_fallback(struct sock *sk,
 void mptcp_subflow_drop_ctx(struct sock *ssk)
 {
 	struct mptcp_subflow_context *ctx = mptcp_subflow_ctx(ssk);
+	long old;
 
 	if (!ctx)
 		return;
@@ -725,7 +726,9 @@ void mptcp_subflow_drop_ctx(struct sock *ssk)
 			sock_put(ctx->conn);
 	}
 
-	kfree_rcu(ctx, rcu);
+	old = set_mask_bits(&ctx->delegated_status, 0, BIT(MPTCP_DELEGATE_DEAD));
+	if (!(old & BIT(MPTCP_DELEGATE_SCHEDULED)))
+		kfree_rcu(ctx, rcu);
 }
 
 void mptcp_subflow_fully_established(struct mptcp_subflow_context *subflow,
@@ -1921,8 +1924,12 @@ static void subflow_ulp_release(struct sock *ssk)
 	}
 
 	mptcp_subflow_ops_undo_override(ssk);
-	if (release)
-		kfree_rcu(ctx, rcu);
+	if (release) {
+		long old = set_mask_bits(&ctx->delegated_status, 0, BIT(MPTCP_DELEGATE_DEAD));
+
+		if (!(old & BIT(MPTCP_DELEGATE_SCHEDULED)))
+			kfree_rcu(ctx, rcu);
+	}
 }
 
 static void subflow_ulp_clone(const struct request_sock *req,
