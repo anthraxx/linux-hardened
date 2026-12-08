@@ -809,6 +809,19 @@ create_child:
 
 		tcp_rsk(req)->drop_req = false;
 
+		/* Children of a kernel listener need a netns ref for their timers */
+		if (unlikely(!child->sk_net_refcnt)) {
+			struct net *net = sock_net(child);
+
+			if (!maybe_get_net(net)) {
+				subflow_add_reset_reason(skb, MPTCP_RST_EUNSPEC);
+				goto dispose_child;
+			}
+			child->sk_net_refcnt = 1;
+			netns_tracker_alloc(net, &child->ns_tracker, GFP_ATOMIC);
+			sock_inuse_add(net, 1);
+		}
+
 		/* we need to fallback on ctx allocation failure and on pre-reqs
 		 * checking above. In the latter scenario we additionally need
 		 * to reset the context to non MPTCP status.
@@ -1694,10 +1707,13 @@ int mptcp_subflow_create_socket(struct sock *sk, unsigned short family,
 
 	/* kernel sockets do not by default acquire net ref, but TCP timer
 	 * needs it.
+	 * Not for a kernel msk, e.g. a PM listener: it would pin the netns.
 	 */
-	sf->sk->sk_net_refcnt = 1;
-	get_net_track(net, &sf->sk->ns_tracker, GFP_KERNEL);
-	sock_inuse_add(net, 1);
+	if (sk->sk_net_refcnt) {
+		sf->sk->sk_net_refcnt = 1;
+		get_net_track(net, &sf->sk->ns_tracker, GFP_KERNEL);
+		sock_inuse_add(net, 1);
+	}
 	err = tcp_set_ulp(sf->sk, "mptcp");
 	release_sock(sf->sk);
 
