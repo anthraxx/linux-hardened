@@ -89,6 +89,10 @@ KBUILD_CFLAGS += $(call cc-option, -Wunused-macros)
 
 KBUILD_CPPFLAGS += -DKBUILD_EXTRA_WARN2
 
+else ifdef CONFIG_CC_IS_GCC
+
+KBUILD_CFLAGS += $(call cc-disable-warning, constant-logical-operand)
+
 endif
 
 #
