@@ -17,6 +17,8 @@
 
 struct folio_batch;
 
+bool madvise_free_try_prepare_folio(struct folio *folio, int nr_mappings);
+
 /*
  * The set of flags that only affect watermark checking and reclaim
  * behaviour. This is used by the MM to obey the caller constraints
