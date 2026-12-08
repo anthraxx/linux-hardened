@@ -224,8 +224,8 @@ static inline bool peers(struct mount *m1, struct mount *m2)
 
 static int propagate_one(struct mount *m)
 {
-	struct mount *child;
-	int type;
+	struct mount *child, *q;
+	int type, err;
 	/* skip ones added by this propagate_mnt() */
 	if (IS_MNT_NEW(m))
 		return 0;
@@ -269,7 +269,18 @@ static int propagate_one(struct mount *m)
 	last_dest = m;
 	last_source = child;
 	hlist_add_head(&child->mnt_hash, list);
-	return count_mounts(m->mnt_ns, child);
+	err = count_mounts(m->mnt_ns, child);
+	if (err || !cant_mount(child->mnt.mnt_root))
+		return err;
+
+	/* What is already there would end up on this root. */
+	read_seqlock_excl(&mount_lock);
+	q = __lookup_mnt(&m->mnt, mp->m_dentry);
+	/* A moved first_source is gone from there by then. */
+	if (q && q != first_source)
+		err = -ENOENT;
+	read_sequnlock_excl(&mount_lock);
+	return err;
 }
 
 /*
