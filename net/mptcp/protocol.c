@@ -4069,6 +4069,17 @@ static int mptcp_listen(struct socket *sock, int backlog)
 	sock_set_flag(sk, SOCK_RCU_FREE);
 
 	err = ssock->ops->listen(ssock, backlog);
+	if (err) {
+		struct sock *ssk = ssock->sk;
+
+		lock_sock_nested(ssk, SINGLE_DEPTH_NESTING);
+		if (ssk->sk_state == TCP_CLOSE) {
+			/* inet_csk_listen_start() leaves this drain to MPTCP */
+			mptcp_subflow_queue_clean(sk, ssk);
+			inet_csk_listen_stop(ssk);
+		}
+		release_sock(ssk);
+	}
 	inet_sk_state_store(sk, inet_sk_state_load(ssock->sk));
 	if (!err)
 		mptcp_copy_inaddrs(sk, ssock->sk);
