@@ -222,8 +222,18 @@ static int cdns_imx_remove(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct cdns_imx *data = dev_get_drvdata(dev);
+	struct device_node *node;
 
 	pm_runtime_get_sync(dev);
+	for_each_child_of_node(dev->of_node, node) {
+		struct platform_device *child = of_find_device_by_node(node);
+
+		if (!child)
+			continue;
+		if (child->dev.platform_data == &cdns_imx_pdata)
+			child->dev.platform_data = NULL;
+		put_device(&child->dev);
+	}
 	of_platform_depopulate(dev);
 	clk_bulk_disable_unprepare(data->num_clks, data->clks);
 	pm_runtime_disable(dev);
