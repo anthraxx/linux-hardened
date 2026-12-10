@@ -1063,6 +1063,9 @@ set_fully_established:
 
 	mptcp_data_lock(sk);
 	__mptcp_subflow_fully_established(msk, subflow, mp_opt);
+	/* Only Fast Open children reach this step on passive subflows. */
+	if (!is_active_ssk(subflow))
+		__mptcp_check_push(sk, ssk);
 	mptcp_data_unlock(sk);
 
 check_notify:
