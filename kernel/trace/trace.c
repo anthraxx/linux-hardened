@@ -42,6 +42,7 @@
 #include <linux/panic_notifier.h>
 #include <linux/kmemleak.h>
 #include <linux/poll.h>
+#include <linux/file.h>
 #include <linux/nmi.h>
 #include <linux/fs.h>
 #include <linux/trace.h>
@@ -8317,6 +8318,7 @@ static int tracing_buffers_release(struct inode *inode, struct file *file)
 }
 
 struct buffer_ref {
+	struct file		*file;
 	struct trace_buffer	*buffer;
 	void			*page;
 	int			cpu;
@@ -8328,6 +8330,7 @@ static void buffer_ref_release(struct buffer_ref *ref)
 	if (!refcount_dec_and_test(&ref->refcount))
 		return;
 	ring_buffer_free_read_page(ref->buffer, ref->cpu, ref->page);
+	fput(ref->file);
 	kfree(ref);
 }
 
@@ -8442,6 +8445,7 @@ tracing_buffers_splice_read(struct file *file, loff_t *ppos,
 			break;
 		}
 
+		ref->file = get_file(file);
 		page = virt_to_page(ref->page);
 
 		spd.pages[i] = page;
