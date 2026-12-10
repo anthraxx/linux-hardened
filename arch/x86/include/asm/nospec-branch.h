@@ -87,6 +87,46 @@
 	add	$(BITS_PER_LONG/8), %_ASM_SP;		\
 	lfence;
 
+/*
+ * Helper for detecting if an interrupt occurred at an unsafe location within
+ * Safe-RET.  If Safe-RET is interrupted after the CALL or LEA the RSB may get
+ * poisoned by the interrupt handler.
+ *
+ * The Safe-RET sequence is:
+ *
+ *	CALL	L1
+ * L1:	LEA	8(%RSP), %RSP
+ * L2:	RET
+ *
+ * The C equivalent of the ASM sequence below is:
+ *
+ *	if (ptr->RIP > L2)	// After RET?
+ *		goto done;
+ *	if (ptr->RIP < L1)	// Before LEA ?
+ *		goto done;
+ *	if (ptr->RIP == L1)	// At LEA ?
+ *		ptr->RSP += 8;	// Emulate LEA
+ *	tmp = *ptr->RSP;	// Read original return IP
+ *	ptr->RIP = tmp;		// Overwrite interrupt return IP
+ *	ptr->RSP += 8;		// Emulate RET
+ *
+ * This ensures that this interrupt returns to the original return IP without
+ * resuming the interrupted safe-RET sequence.
+ */
+#define __FIXUP_INTR_SAFERET(name, ptr, rip_offs, rsp_offs)	\
+	cmpq	$(name)+5, rip_offs(ptr);			\
+	ja	2f;						\
+	cmpq	$(name), rip_offs(ptr);				\
+	jb	2f;						\
+	jne	1f;						\
+	addq	$8, rsp_offs(ptr);				\
+	1:;							\
+	movq	rsp_offs(ptr), %rdx;				\
+	movq	(%rdx), %rdx;					\
+	movq	%rdx, rip_offs(ptr);				\
+	addq	$8, rsp_offs(ptr);				\
+	2:
+
 #ifdef __ASSEMBLY__
 
 /*
@@ -201,12 +241,27 @@
 #endif
 .endm
 
-.macro HANDLE_INTR_SAFERET pt_regs
+.macro FIXUP_INTR_SAFERET ptr frame_offset=0
 #ifdef CONFIG_CPU_SRSO
-	ALTERNATIVE_2 "",							\
-		      "call __handle_intr_saferet", X86_FEATURE_SRSO,		\
-		      "call __handle_intr_saferet_alias", X86_FEATURE_SRSO_ALIAS
+	/* Keep the Safe-RET address relocations outside the alternative. */
+	ALTERNATIVE_2 "jmp .Ldone_\@", "", X86_FEATURE_SRSO, \
+		      "jmp .Lalias_\@", X86_FEATURE_SRSO_ALIAS
+	__FIXUP_INTR_SAFERET(srso_safe_ret, \ptr, RIP-\frame_offset+8, RSP-\frame_offset+8)
+	jmp	.Ldone_\@
+.Lalias_\@:
+	__FIXUP_INTR_SAFERET(srso_alias_safe_ret, \ptr, RIP-\frame_offset+8, RSP-\frame_offset+8)
+.Ldone_\@:
 #endif
+.endm
+
+/*
+ * Note the offsets encoding below:
+ *
+ * The IRET frame at call site in asm_exc_nmi() starts at 8(%rsp) (NMI handler
+ * users %rdx as a temp var so it pushes it on the stack on entry).
+ */
+.macro FIXUP_NMI_INTR_SAFERET fptr
+	FIXUP_INTR_SAFERET \fptr, RIP
 .endm
 
 /*
@@ -288,10 +343,8 @@ extern void srso_alias_untrain_ret(void);
 extern void entry_untrain_ret(void);
 extern void entry_ibpb(void);
 
-struct pt_regs;
 void srso_safe_ret(void);
 void srso_alias_safe_ret(void);
-void handle_interrupted_saferet(struct pt_regs *regs);
 
 #ifdef CONFIG_BPF_JIT
 extern void bpf_arch_ibpb(void);
