@@ -716,7 +716,7 @@ static struct page *btrfs_read_merkle_tree_page(struct inode *inode,
 	index += merkle_pos >> PAGE_SHIFT;
 again:
 	folio = __filemap_get_folio(inode->i_mapping, index, FGP_ACCESSED, 0);
-	if (!IS_ERR(folio)) {
+	if (folio) {
 		if (folio_test_uptodate(folio))
 			goto out;
 
