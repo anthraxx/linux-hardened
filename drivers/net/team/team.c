@@ -2217,9 +2217,9 @@ static int team_header_create(struct sk_buff *skb, struct net_device *team_dev,
 	return ret;
 }
 
-static int team_header_parse(const struct sk_buff *skb, unsigned char *haddr)
+static int team_header_parse(const struct sk_buff *skb,
+			     const struct net_device *dev, unsigned char *haddr)
 {
-	const struct net_device *dev = skb->dev;
 	const struct header_ops *port_ops;
 	struct team_port *port;
 	int ret = 0;
@@ -2238,7 +2238,7 @@ static int team_header_parse(const struct sk_buff *skb, unsigned char *haddr)
 			dev = port->dev;
 			continue;
 		}
-		ret = port_ops->parse(skb, haddr);
+		ret = port_ops->parse(skb, port->dev, haddr);
 		break;
 	}
 	rcu_read_unlock();
