@@ -283,7 +283,10 @@ static int mqprio_init(struct Qdisc *sch, struct nlattr *opt,
 	 * supplied and verified mapping
 	 */
 	if (qopt->hw) {
-		struct tc_mqprio_qopt_offload mqprio = {.qopt = *qopt};
+		struct tc_mqprio_qopt_offload mqprio = {
+			.qopt = *qopt,
+			.extack = extack,
+		};
 
 		switch (priv->mode) {
 		case TC_MQPRIO_MODE_DCB:
