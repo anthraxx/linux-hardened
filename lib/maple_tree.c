@@ -4759,6 +4759,66 @@ retry:
 }
 
 /*
+ * mas_next_no_node() - Finish a next walk that restarted into a tree without
+ * nodes.
+ * @mas: The maple state (MAS_NONE or MAS_ROOT)
+ *
+ * The arrival here is either because there is a root value or nothing.  Either
+ * way, the next entry is nothing.  So set the limits and overwrite the status.
+ *
+ * Return: NULL
+ */
+static inline void *mas_next_no_node(struct ma_state *mas)
+{
+	if (mas_is_ptr(mas))
+		mas->index = 1;
+	else
+		mas->index = 0;
+
+	mas->last = ULONG_MAX;
+	mas->node = MAS_NONE;
+	return NULL;
+}
+
+/*
+ * mas_prev_no_node() - Finish a prev walk that restarted into a tree without
+ * nodes.
+ * @mas: The maple state (MAS_NONE or MAS_ROOT)
+ * @index: The start of the range the walk left
+ * @min: The lowest index to return
+ *
+ * The arrival here is either because there is a root value or nothing.  With
+ * nothing, leave the limits mas_walk() sets for an empty tree.  A root value
+ * sits at 0: stop on it as mas_prev() does, unless the walk was at 0.
+ *
+ * Return: The root entry if @index and @min allow it, NULL otherwise.  A node
+ * if the root changed again since the walk; the caller restarts.
+ */
+static inline void *mas_prev_no_node(struct ma_state *mas, unsigned long index,
+		unsigned long min)
+{
+	void *entry;
+
+	mas->index = 0;
+	if (mas_is_none(mas)) {
+		mas->last = ULONG_MAX;
+		return NULL;
+	}
+
+	mas->last = 0;
+	if (!index || min)
+		return NULL;
+
+	entry = mas_root(mas);
+	if (!entry) {
+		mas->node = MAS_NONE;
+		mas->last = ULONG_MAX;
+	}
+
+	return entry;
+}
+
+/*
  * mas_next_entry() - Internal function to get the next entry.
  * @mas: The maple state
  * @limit: The maximum range start.
@@ -4798,10 +4858,8 @@ retry:
 
 	while (!mas_is_none(mas)) {
 		entry = mas_next_nentry(mas, node, limit, mt);
-		if (unlikely(ma_dead_node(node))) {
-			mas_rewalk(mas, last);
-			goto retry;
-		}
+		if (unlikely(ma_dead_node(node)))
+			goto dead;
 
 		if (likely(entry))
 			return entry;
@@ -4812,10 +4870,8 @@ retry:
 next_node:
 		prev_node = mas->node;
 		offset = mas->offset;
-		if (unlikely(mas_next_node(mas, node, limit))) {
-			mas_rewalk(mas, last);
-			goto retry;
-		}
+		if (unlikely(mas_next_node(mas, node, limit)))
+			goto dead;
 		mas->offset = 0;
 		node = mas_mn(mas);
 		mt = mte_node_type(mas->node);
@@ -4825,12 +4881,22 @@ next_node:
 	mas->offset = offset;
 	mas->node = prev_node;
 	return NULL;
+
+dead:
+	mas_rewalk(mas, last);
+	if (likely(mas_searchable(mas)))
+		goto retry;
+
+	return mas_next_no_node(mas);
 }
 
 /*
  * mas_prev_nentry() - Get the previous node entry.
  * @mas: The maple state.
  * @limit: The lower limit to check for a value.
+ * @index: The index to restart from on a dead node.
+ *
+ * Note: @mas is MAS_NONE or MAS_ROOT if a restart found a tree without nodes.
  *
  * Return: the entry, %NULL otherwise.
  */
@@ -4857,20 +4923,16 @@ retry:
 
 	slots = ma_slots(mn, mt);
 	pivots = ma_pivots(mn, mt);
-	if (unlikely(ma_dead_node(mn))) {
-		mas_rewalk(mas, index);
-		goto retry;
-	}
+	if (unlikely(ma_dead_node(mn)))
+		goto dead;
 
 	if (offset == mt_pivots[mt])
 		pivot = mas->max;
 	else
 		pivot = pivots[offset];
 
-	if (unlikely(ma_dead_node(mn))) {
-		mas_rewalk(mas, index);
-		goto retry;
-	}
+	if (unlikely(ma_dead_node(mn)))
+		goto dead;
 
 	while (offset && ((!mas_slot(mas, slots, offset) && pivot >= limit) ||
 	       !pivot))
@@ -4878,10 +4940,8 @@ retry:
 
 	min = mas_safe_min(mas, pivots, offset);
 	entry = mas_slot(mas, slots, offset);
-	if (unlikely(ma_dead_node(mn))) {
-		mas_rewalk(mas, index);
-		goto retry;
-	}
+	if (unlikely(ma_dead_node(mn)))
+		goto dead;
 
 	if (likely(entry)) {
 		mas->offset = offset;
@@ -4889,11 +4949,19 @@ retry:
 		mas->index = min;
 	}
 	return entry;
+
+dead:
+	mas_rewalk(mas, index);
+	if (likely(mas_searchable(mas)))
+		goto retry;
+
+	return NULL;
 }
 
 static inline void *mas_prev_entry(struct ma_state *mas, unsigned long min)
 {
 	void *entry;
+	unsigned long index;
 
 	if (mas->index < min) {
 		mas->index = mas->last = min;
@@ -4902,17 +4970,19 @@ static inline void *mas_prev_entry(struct ma_state *mas, unsigned long min)
 	}
 retry:
 	while (likely(!mas_is_none(mas))) {
-		entry = mas_prev_nentry(mas, min, mas->index);
+		index = mas->index;
+		entry = mas_prev_nentry(mas, min, index);
+		if (unlikely(!mas_searchable(mas)))
+			goto no_node;
+
 		if (unlikely(mas->last < min))
 			goto not_found;
 
 		if (likely(entry))
 			return entry;
 
-		if (unlikely(mas_prev_node(mas, min))) {
-			mas_rewalk(mas, mas->index);
-			goto retry;
-		}
+		if (unlikely(mas_prev_node(mas, min)))
+			goto dead;
 
 		mas->offset++;
 	}
@@ -4921,6 +4991,18 @@ retry:
 not_found:
 	mas->index = mas->last = min;
 	return NULL;
+
+dead:
+	mas_rewalk(mas, index);
+	if (likely(mas_searchable(mas)))
+		goto retry;
+
+no_node:
+	entry = mas_prev_no_node(mas, index, min);
+	if (unlikely(xa_is_node(entry))) /* The root changed again */
+		goto dead;
+
+	return entry;
 }
 
 /*
